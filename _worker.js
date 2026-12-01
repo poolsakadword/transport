@@ -40,6 +40,7 @@ export default {
               customer_code TEXT NOT NULL,
               boxes INTEGER,
               amount REAL,
+              map_url TEXT,
               created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
               updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
             )
@@ -51,6 +52,7 @@ export default {
           // Auto-migration for existing tables
           try { await db.prepare("ALTER TABLE routes_data ADD COLUMN boxes INTEGER").run(); } catch (_) {}
           try { await db.prepare("ALTER TABLE routes_data ADD COLUMN amount REAL").run(); } catch (_) {}
+          try { await db.prepare("ALTER TABLE routes_data ADD COLUMN map_url TEXT").run(); } catch (_) {}
 
           // Auto-migration: Ensure all customer codes have 'PC' prefix if missing
           try {
@@ -186,8 +188,8 @@ export default {
               const chunk = items.slice(i, i + chunkSize);
               const stmts = chunk.map(item => 
                 db.prepare(`
-                  INSERT INTO routes_data (id, day, route_name, sheet_name, sequence, customer_name, remark, customer_code, boxes, amount)
-                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                  INSERT INTO routes_data (id, day, route_name, sheet_name, sequence, customer_name, remark, customer_code, boxes, amount, map_url)
+                  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 `).bind(
                   item.id,
                   item.day,
@@ -198,7 +200,8 @@ export default {
                   item.remark || "",
                   item.customer_code,
                   item.boxes !== undefined && item.boxes !== null ? Number(item.boxes) : null,
-                  item.amount !== undefined && item.amount !== null ? parseFloat(item.amount) : null
+                  item.amount !== undefined && item.amount !== null ? parseFloat(item.amount) : null,
+                  item.map_url && String(item.map_url).trim() !== "" ? String(item.map_url).trim() : null
                 )
               );
               await db.batch(stmts);
@@ -375,7 +378,7 @@ export default {
           try {
             await ensureSchema();
             const body = await request.json();
-            const { day, route_name, customer_name, remark, sequence, boxes, amount } = body;
+            const { day, route_name, customer_name, remark, sequence, boxes, amount, map_url } = body;
             let customer_code = body.customer_code;
             if (!day || !route_name || !customer_name || !customer_code) {
               return json({ success: false, error: "Missing required fields" }, 400);
@@ -396,10 +399,11 @@ export default {
             const sheet_name = body.sheet_name || `${day}${route_name.replace("สาย ", "").replace("สำรอง", "สำรอง")}`;
             const boxCount = boxes !== undefined && boxes !== null && boxes !== "" ? Number(boxes) : null;
             const amountVal = amount !== undefined && amount !== null && amount !== "" ? parseFloat(amount) : null;
+            const mapUrlVal = map_url !== undefined && map_url !== null && String(map_url).trim() !== "" ? String(map_url).trim() : null;
 
             const insertResult = await db.prepare(`
-              INSERT INTO routes_data (day, route_name, sheet_name, sequence, customer_name, remark, customer_code, boxes, amount, updated_at)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+              INSERT INTO routes_data (day, route_name, sheet_name, sequence, customer_name, remark, customer_code, boxes, amount, map_url, updated_at)
+              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
             `).bind(
               day,
               route_name,
@@ -409,7 +413,8 @@ export default {
               remark ? remark.trim() : "",
               String(customer_code).trim(),
               boxCount,
-              amountVal
+              amountVal,
+              mapUrlVal
             ).run();
 
             return json({
@@ -424,7 +429,8 @@ export default {
                 remark: remark || "",
                 customer_code,
                 boxes: boxCount,
-                amount: amountVal
+                amount: amountVal,
+                map_url: mapUrlVal
               }
             }, 201);
           } catch (err) {
@@ -448,25 +454,29 @@ export default {
 
         if (request.method === "PUT") {
           const body = await request.json();
-          const { day, route_name, customer_name, customer_code, remark, sequence, boxes, amount } = body;
+          const { day, route_name, customer_name, customer_code, remark, sequence, boxes, amount, map_url } = body;
           const existing = await db.prepare("SELECT * FROM routes_data WHERE id = ?").bind(id).first();
           if (!existing) return json({ success: false, error: "Item not found" }, 404);
 
           const updatedDay = day || existing.day;
           const updatedRoute = route_name || existing.route_name;
           const updatedName = customer_name !== undefined ? customer_name.trim() : existing.customer_name;
-          const updatedCode = customer_code !== undefined ? String(customer_code).trim() : existing.customer_code;
+          let updatedCode = customer_code !== undefined ? String(customer_code).trim() : existing.customer_code;
+          if (updatedCode && !updatedCode.toUpperCase().startsWith('PC')) {
+            updatedCode = 'PC' + updatedCode;
+          }
           const updatedRemark = remark !== undefined ? remark.trim() : existing.remark;
           const updatedSeq = sequence !== undefined ? Number(sequence) : existing.sequence;
           const updatedSheet = body.sheet_name || existing.sheet_name;
           const updatedBoxes = boxes !== undefined ? (boxes !== null && boxes !== "" ? Number(boxes) : null) : existing.boxes;
           const updatedAmount = amount !== undefined ? (amount !== null && amount !== "" ? parseFloat(amount) : null) : existing.amount;
+          const updatedMapUrl = map_url !== undefined ? (map_url !== null && String(map_url).trim() !== "" ? String(map_url).trim() : null) : existing.map_url;
 
           await db.prepare(`
             UPDATE routes_data 
-            SET day = ?, route_name = ?, sheet_name = ?, sequence = ?, customer_name = ?, remark = ?, customer_code = ?, boxes = ?, amount = ?, updated_at = CURRENT_TIMESTAMP
+            SET day = ?, route_name = ?, sheet_name = ?, sequence = ?, customer_name = ?, remark = ?, customer_code = ?, boxes = ?, amount = ?, map_url = ?, updated_at = CURRENT_TIMESTAMP
             WHERE id = ?
-          `).bind(updatedDay, updatedRoute, updatedSheet, updatedSeq, updatedName, updatedRemark, updatedCode, updatedBoxes, updatedAmount, id).run();
+          `).bind(updatedDay, updatedRoute, updatedSheet, updatedSeq, updatedName, updatedRemark, updatedCode, updatedBoxes, updatedAmount, updatedMapUrl, id).run();
 
           return json({
             success: true,
@@ -480,7 +490,8 @@ export default {
               remark: updatedRemark,
               customer_code: updatedCode,
               boxes: updatedBoxes,
-              amount: updatedAmount
+              amount: updatedAmount,
+              map_url: updatedMapUrl
             }
           });
         }

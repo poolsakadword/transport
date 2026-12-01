@@ -84,7 +84,7 @@ export async function onRequestPost(context) {
     }
 
     const body = await context.request.json();
-    const { day, route_name, customer_name, customer_code, remark, sequence } = body;
+    const { day, route_name, customer_name, customer_code, remark, sequence, boxes, amount, map_url } = body;
 
     if (!day || !route_name || !customer_name || !customer_code) {
       return new Response(JSON.stringify({ 
@@ -106,10 +106,13 @@ export async function onRequestPost(context) {
     }
 
     const sheet_name = body.sheet_name || `${day}${route_name.replace("สาย ", "").replace("สำรอง", "สำรอง")}`;
+    const boxCount = boxes !== undefined && boxes !== null && boxes !== "" ? Number(boxes) : null;
+    const amountVal = amount !== undefined && amount !== null && amount !== "" ? parseFloat(amount) : null;
+    const mapUrlVal = map_url !== undefined && map_url !== null && String(map_url).trim() !== "" ? String(map_url).trim() : null;
 
     const insertResult = await db.prepare(`
-      INSERT INTO routes_data (day, route_name, sheet_name, sequence, customer_name, remark, customer_code, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      INSERT INTO routes_data (day, route_name, sheet_name, sequence, customer_name, remark, customer_code, boxes, amount, map_url, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
     `).bind(
       day,
       route_name,
@@ -117,7 +120,10 @@ export async function onRequestPost(context) {
       finalSeq,
       customer_name.trim(),
       remark ? remark.trim() : "",
-      String(customer_code).trim()
+      String(customer_code).trim(),
+      boxCount,
+      amountVal,
+      mapUrlVal
     ).run();
 
     return new Response(JSON.stringify({
@@ -130,7 +136,10 @@ export async function onRequestPost(context) {
         sequence: finalSeq,
         customer_name,
         remark: remark || "",
-        customer_code
+        customer_code,
+        boxes: boxCount,
+        amount: amountVal,
+        map_url: mapUrlVal
       }
     }), {
       status: 201,

@@ -108,6 +108,9 @@
     formRemark: document.getElementById('form-remark'),
     formBoxes: document.getElementById('form-boxes'),
     formAmount: document.getElementById('form-amount'),
+    formMapUrl: document.getElementById('form-map-url'),
+    btnGetCurrentGps: document.getElementById('btn-get-current-gps'),
+    btnTestMapUrl: document.getElementById('btn-test-map-url'),
     btnCloseModal: document.getElementById('btn-close-modal'),
     btnCancelModal: document.getElementById('btn-cancel-modal'),
 
@@ -542,6 +545,15 @@
         ? `<span class="font-semibold text-xs text-amber-700">฿${Number(item.amount).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>`
         : `<span class="text-xs text-slate-300">-</span>`;
 
+      const hasSavedMap = Boolean(item.map_url && String(item.map_url).trim() !== '');
+      const mapsUrl = buildGoogleMapsUrl(item.map_url, item.customer_name);
+      const mapBtnClass = hasSavedMap
+        ? 'bg-rose-50 text-rose-600 border-rose-200 hover:bg-rose-100 hover:border-rose-300'
+        : 'bg-slate-50 text-slate-500 border-slate-200 hover:text-rose-600 hover:bg-rose-50 hover:border-rose-200';
+      const mapBtnTitle = hasSavedMap
+        ? 'เปิด Google Maps นำทาง (พิกัดที่บันทึกไว้)'
+        : 'ค้นหาและนำทางไปร้านนี้ใน Google Maps';
+
       html += `
         <tr class="hover:bg-indigo-50/40 transition-colors ${isSelected ? 'row-selected' : ''} ${isReorderActive ? 'draggable-row' : ''}" 
             data-id="${item.id}" 
@@ -574,9 +586,15 @@
             </button>
           </td>
 
-          <!-- Customer Name -->
+          <!-- Customer Name + Google Maps Nav Button -->
           <td class="py-3 px-4 font-medium text-slate-900 text-sm">
-            ${highlightedName}
+            <div class="flex items-center justify-between gap-2">
+              <span class="leading-snug">${highlightedName}</span>
+              <a href="${escapeHtml(mapsUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg border text-[11px] font-semibold shrink-0 transition-all active:scale-95 ${mapBtnClass}" title="${mapBtnTitle}">
+                <i data-lucide="map-pin" class="w-3.5 h-3.5"></i>
+                <span class="hidden sm:inline">นำทาง</span>
+              </a>
+            </div>
           </td>
 
           <!-- Payment Remark -->
@@ -1320,6 +1338,7 @@
     el.formRemark.value = '';
     el.formBoxes.value = '';
     el.formAmount.value = '';
+    if (el.formMapUrl) el.formMapUrl.value = '';
     
     el.modalItem.classList.remove('hidden');
     refreshIcons();
@@ -1344,6 +1363,7 @@
     el.formRemark.value = item.remark || '';
     el.formBoxes.value = item.boxes != null ? item.boxes : '';
     el.formAmount.value = item.amount != null ? item.amount : '';
+    if (el.formMapUrl) el.formMapUrl.value = item.map_url || '';
 
     el.modalItem.classList.remove('hidden');
     refreshIcons();
@@ -1370,6 +1390,7 @@
     const remark = el.formRemark.value.trim();
     const boxes = el.formBoxes.value !== '' ? Number(el.formBoxes.value) : null;
     const amount = el.formAmount.value !== '' ? parseFloat(el.formAmount.value) : null;
+    const map_url = el.formMapUrl && el.formMapUrl.value.trim() !== '' ? el.formMapUrl.value.trim() : null;
     const sheet_name = `${day}${route_name.replace('สาย ', '').replace('สำรอง', 'สำรอง')}`;
 
     if (!customer_name || !customer_code) {
@@ -1395,7 +1416,8 @@
           customer_name,
           remark,
           boxes,
-          amount
+          amount,
+          map_url
         };
 
         state.items[itemIndex] = updatedItem;
@@ -1439,7 +1461,8 @@
         customer_name,
         remark,
         boxes,
-        amount
+        amount,
+        map_url
       };
 
       state.items.push(newItem);
@@ -1701,6 +1724,7 @@
           remark: it.remark || "",
           boxes: it.boxes != null ? it.boxes : null,
           amount: it.amount != null ? it.amount : null,
+          map_url: it.map_url || null,
           sheet_name: it.sheet_name || `${it.day}${it.route_name.replace('สาย ', '')}`
         }))
       };
@@ -2057,6 +2081,53 @@
     el.btnCancelModal.addEventListener('click', closeModal);
     el.itemForm.addEventListener('submit', handleFormSubmit);
 
+    if (el.btnGetCurrentGps) {
+      el.btnGetCurrentGps.addEventListener('click', () => {
+        if (!navigator.geolocation) {
+          showToast('เบราว์เซอร์นี้ไม่รองรับการดึงพิกัด GPS', 'error');
+          return;
+        }
+        const originalHtml = el.btnGetCurrentGps.innerHTML;
+        el.btnGetCurrentGps.disabled = true;
+        el.btnGetCurrentGps.innerHTML = '<span>กำลังจับพิกัด...</span>';
+
+        navigator.geolocation.getCurrentPosition(
+          pos => {
+            const lat = pos.coords.latitude.toFixed(6);
+            const lng = pos.coords.longitude.toFixed(6);
+            if (el.formMapUrl) el.formMapUrl.value = `${lat}, ${lng}`;
+            el.btnGetCurrentGps.disabled = false;
+            el.btnGetCurrentGps.innerHTML = originalHtml;
+            refreshIcons();
+            showToast(`บันทึกพิกัดปัจจุบัน (${lat}, ${lng}) แล้ว`, 'success');
+          },
+          err => {
+            el.btnGetCurrentGps.disabled = false;
+            el.btnGetCurrentGps.innerHTML = originalHtml;
+            refreshIcons();
+            const msg = err.code === 1
+              ? 'กรุณาอนุญาตการเข้าถึงตำแหน่ง (Location) ในเบราว์เซอร์'
+              : 'ไม่สามารถจับพิกัด GPS ได้ กรุณาลองใหม่อีกครั้ง';
+            showToast(msg, 'error');
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
+        );
+      });
+    }
+
+    if (el.btnTestMapUrl) {
+      el.btnTestMapUrl.addEventListener('click', () => {
+        const rawMap = el.formMapUrl ? el.formMapUrl.value.trim() : '';
+        const name = el.formName ? el.formName.value.trim() : '';
+        if (!rawMap && !name) {
+          showToast('กรุณากรอกชื่อร้านหรือพิกัดก่อนทดสอบ', 'info');
+          return;
+        }
+        const url = buildGoogleMapsUrl(rawMap, name);
+        window.open(url, '_blank', 'noopener,noreferrer');
+      });
+    }
+
     // Tools & Cloudflare Modal
     el.btnOpenTools.addEventListener('click', () => {
       el.modalTools.classList.remove('hidden');
@@ -2218,6 +2289,23 @@
   }
 
   // ==================== UTILITY HELPERS ====================
+  function buildGoogleMapsUrl(rawMapUrl, customerName) {
+    const trimmed = rawMapUrl ? String(rawMapUrl).trim() : '';
+    if (trimmed) {
+      if (/^https?:\/\//i.test(trimmed)) {
+        try {
+          const parsed = new URL(trimmed);
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            return parsed.href;
+          }
+        } catch (_) {}
+      }
+      return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(trimmed)}`;
+    }
+    const dest = customerName ? String(customerName).trim() : '';
+    return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}`;
+  }
+
   function showToast(message, type = 'info') {
     const toast = document.createElement('div');
     const colors = {
