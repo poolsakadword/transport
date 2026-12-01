@@ -8,9 +8,6 @@ CREATE TABLE IF NOT EXISTS routes_data (
     customer_name TEXT NOT NULL,
     remark TEXT,
     customer_code TEXT NOT NULL,
-    boxes INTEGER,
-    amount REAL,
-    map_url TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );

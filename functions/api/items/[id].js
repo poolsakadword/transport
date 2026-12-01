@@ -31,7 +31,7 @@ export async function onRequestPut(context) {
     const id = context.params.id;
     const body = await context.request.json();
 
-    const { day, route_name, customer_name, customer_code, remark, sequence, boxes, amount, map_url } = body;
+    const { day, route_name, customer_name, customer_code, remark, sequence } = body;
 
     const existing = await db.prepare("SELECT * FROM routes_data WHERE id = ?").bind(id).first();
     if (!existing) {
@@ -48,13 +48,10 @@ export async function onRequestPut(context) {
     const updatedRemark = remark !== undefined ? remark.trim() : existing.remark;
     const updatedSeq = sequence !== undefined ? Number(sequence) : existing.sequence;
     const updatedSheet = body.sheet_name || existing.sheet_name;
-    const updatedBoxes = boxes !== undefined ? (boxes !== null && boxes !== "" ? Number(boxes) : null) : existing.boxes;
-    const updatedAmount = amount !== undefined ? (amount !== null && amount !== "" ? parseFloat(amount) : null) : existing.amount;
-    const updatedMapUrl = map_url !== undefined ? (map_url !== null && String(map_url).trim() !== "" ? String(map_url).trim() : null) : existing.map_url;
 
     await db.prepare(`
       UPDATE routes_data 
-      SET day = ?, route_name = ?, sheet_name = ?, sequence = ?, customer_name = ?, remark = ?, customer_code = ?, boxes = ?, amount = ?, map_url = ?, updated_at = CURRENT_TIMESTAMP
+      SET day = ?, route_name = ?, sheet_name = ?, sequence = ?, customer_name = ?, remark = ?, customer_code = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `).bind(
       updatedDay,
@@ -64,9 +61,6 @@ export async function onRequestPut(context) {
       updatedName,
       updatedRemark,
       updatedCode,
-      updatedBoxes,
-      updatedAmount,
-      updatedMapUrl,
       id
     ).run();
 
@@ -80,10 +74,7 @@ export async function onRequestPut(context) {
         sequence: updatedSeq,
         customer_name: updatedName,
         remark: updatedRemark,
-        customer_code: updatedCode,
-        boxes: updatedBoxes,
-        amount: updatedAmount,
-        map_url: updatedMapUrl
+        customer_code: updatedCode
       }
     }), {
       headers: { "Content-Type": "application/json" }
